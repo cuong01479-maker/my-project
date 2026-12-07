@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Region Growing - Computer Vision Pro</title>
+    <!-- Tailwind CSS cho UI/UX chuyên nghiệp -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome cho Icon -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* Tùy chỉnh thanh cuộn */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f8fafc; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* Tùy chỉnh thanh trượt Range */
+        input[type=range] { accent-color: #4f46e5; cursor: pointer; }
+        
+        /* Canvas */
+        .canvas-container { cursor: crosshair; touch-action: none; }
+        
+        /* Nền caro cho ảnh trong suốt */
+        .checkerboard-bg {
+            background-color: #e5e5f7;
+            background-image: repeating-linear-gradient(45deg, #d4d4dc 25%, transparent 25%, transparent 75%, #d4d4dc 75%, #d4d4dc), repeating-linear-gradient(45deg, #d4d4dc 25%, #e5e5f7 25%, #e5e5f7 75%, #d4d4dc 75%, #d4d4dc);
+            background-position: 0 0, 10px 10px;
+            background-size: 20px 20px;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen flex overflow-hidden font-sans">
+    <!-- Sidebar - Bảng điều khiển -->
+    <aside class="w-80 bg-white shadow-xl flex flex-col z-20 flex-shrink-0 border-r border-slate-200">
+        <!-- Header Sidebar -->
+        <div class="bg-gradient-to-r from-indigo-900 to-indigo-800 text-white p-6 shadow-md">
+            <h1 class="text-xl font-bold tracking-wide">Thị giác máy tính</h1>
+            <p class="text-indigo-200 text-xs mt-1 uppercase font-semibold tracking-wider">Đồ án: Phân đoạn ảnh</p>
+        </div>
+        
+        <!-- Nội dung Sidebar -->
+        <div class="flex-1 overflow-y-auto p-6 space-y-8">
+            <!-- 1. Upload -->
+            <div>
+                <h2 class="text-sm font-bold text-slate-700 mb-3 flex items-center">
+                    <i class="fas fa-upload w-5 text-indigo-500"></i> 1. Tải ảnh lên
+                </h2>
+                <label class="block w-full border-2 border-dashed border-slate-300 rounded-xl p-4 text-center cursor-pointer hover:bg-slate-50 hover:border-indigo-400 transition group">
+                    <i class="fas fa-cloud-upload-alt text-2xl text-slate-400 mb-2 group-hover:text-indigo-400 transition"></i>
+                    <span class="block text-sm text-slate-500 font-medium" id="file-name">Chọn tệp ảnh... (PNG, JPG)</span>
+                    <input type="file" id="imageInput" class="hidden" accept="image/*">
+                </label>
+            </div>
+
+            <!-- 2. Tools -->
+            <div>
+                <h2 class="text-sm font-bold text-slate-700 mb-3 flex items-center">
+                    <i class="fas fa-mouse-pointer w-5 text-indigo-500"></i> 2. Công cụ tương tác
+                </h2>
+                <div class="flex bg-slate-100 p-1.5 rounded-lg border border-slate-200">
+                    <button id="btnSeed" class="flex-1 py-2 text-sm font-semibold bg-white shadow-sm rounded-md text-indigo-600 transition border border-slate-200">
+                        <i class="fas fa-crosshairs mr-1"></i> Điểm mầm
+                    </button>
+                    <button id="btnBrush" class="flex-1 py-2 text-sm font-semibold text-slate-500 hover:text-slate-700 transition">
+                        <i class="fas fa-paint-brush mr-1"></i> Chặn tay
+                    </button>
+                </div>
+                <div class="flex items-center justify-between mt-4">
+                    <span id="seedInfo" class="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1.5 rounded-md border border-slate-200">
+                        Số mầm: <span id="seedCount" class="text-indigo-600">0</span>
+                    </span>
+                    <div class="space-x-2">
+                        <button id="btnUndo" class="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-md border border-slate-200 transition" title="Ctrl+Z">
+                            <i class="fas fa-undo"></i> Undo
+                        </button>
+                        <button id="btnClear" class="text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-md border border-red-100 transition">
+                            <i class="fas fa-trash-alt"></i> Xóa hết
+                        </button>
+                    </div>
+                </div>
+                <p id="interactionHint" class="mt-3 text-xs leading-5 text-slate-500">
+                    Chọn <b>Điểm mầm</b>, rồi bấm vào vùng muốn phân đoạn.
+                </p>
+            </div>
+
+            <!-- 3. Params -->
+            <div>
+                <h2 class="text-sm font-bold text-slate-700 mb-4 flex items-center">
+                    <i class="fas fa-sliders-h w-5 text-indigo-500"></i> 3. Tham số thuật toán
+                </h2>
+                <div class="mb-5">
+                    <label for="segmentationMethod" class="block text-sm text-slate-700 font-semibold mb-2">Phương pháp phân vùng</label>
+                    <select id="segmentationMethod" class="w-full bg-slate-50 border border-slate-300 text-slate-700 text-sm font-medium rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block p-3 outline-none transition cursor-pointer">
+                        <option value="region_growing">Region Growing (điểm mầm)</option>
+                        <option value="color_range">Phân vùng theo màu</option>
+                        <option value="object_extraction">Tách nền vật thể (khoanh vùng)</option>
+                    </select>
+                </div>
+                <div id="colorRangeOptions" class="hidden mb-5 bg-emerald-50 p-4 rounded-xl border border-emerald-100">
+                    <div class="flex items-center justify-between gap-3">
+                        <label for="targetColor" class="text-sm text-slate-700 font-semibold">Màu mục tiêu</label>
+                        <div class="flex items-center gap-2">
+                            <input type="color" id="targetColor" value="#22c55e" class="w-10 h-8 p-0.5 cursor-pointer rounded border border-slate-300 bg-white">
+                            <span id="targetColorValue" class="font-mono text-xs font-bold text-emerald-700">#22C55E</span>
+                        </div>
+                    </div>
+                    <p class="text-xs text-emerald-800/80 leading-5 mt-3">Chọn màu tại đây, hoặc chọn <b>Lấy màu</b> rồi bấm trực tiếp lên ảnh đầu vào.</p>
+                </div>
+                <div id="objectExtractionOptions" class="hidden mb-5 bg-sky-50 p-4 rounded-xl border border-sky-100">
+                    <p class="text-sm text-slate-700 font-semibold"><i class="fas fa-object-group text-sky-500 mr-2"></i>Chọn vật thể cần tách nền</p>
+                    <p class="text-xs text-sky-900/75 leading-5 mt-2">Chọn <b>Khoanh vật thể</b>, giữ và kéo chuột để vẽ một khung bao sát vật thể. Nền sẽ tự động được làm trong suốt.</p>
+                    <label class="flex items-center gap-2 mt-3 cursor-pointer text-xs font-semibold text-sky-800">
+                        <input type="checkbox" id="autoCrop" checked class="w-4 h-4 text-sky-600 bg-white border-sky-300 rounded focus:ring-sky-500">
+                        Tự động bo sát vật thể khi xuất PNG
+                    </label>
+                    <p id="objectSelectionStatus" class="text-xs font-semibold text-sky-700 mt-3">Chưa khoanh vật thể</p>
+                </div>
+                <div class="mb-5 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                    <div class="flex justify-between mb-2">
+                        <label class="text-sm text-slate-700 font-semibold">Ngưỡng tương đồng</label>
+                        <span id="thresholdVal" class="text-sm font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">30</span>
+                    </div>
+                    <input type="range" id="threshold" min="1" max="200" value="30" class="w-full">
+                </div>
+                <div class="space-y-4 px-2">
+                    <label class="flex items-center space-x-3 cursor-pointer group">
+                        <input type="checkbox" id="useFilter" checked class="w-4 h-4 text-indigo-600 bg-slate-100 border-slate-300 rounded focus:ring-indigo-500 focus:ring-2 cursor-pointer">
+                        <span class="text-sm font-medium text-slate-600 group-hover:text-slate-900 transition">Lọc nhiễu trước (Median Blur)</span>
+                    </label>
+                    <label class="flex items-center space-x-3 cursor-pointer group">
+                        <input type="checkbox" id="useCanny" checked class="w-4 h-4 text-indigo-600 bg-slate-100 border-slate-300 rounded focus:ring-indigo-500 focus:ring-2 cursor-pointer">
+                        <span class="text-sm font-medium text-slate-600 group-hover:text-slate-900 transition">Kiểm soát biên tự động (Canny)</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 4. Output Mode -->
+            <div>
+                <h2 class="text-sm font-bold text-slate-700 mb-3 flex items-center">
+                    <i class="fas fa-eye w-5 text-indigo-500"></i> 4. Dạng xuất ra
+                </h2>
+                <select id="outputType" class="w-full bg-slate-50 border border-slate-300 text-slate-700 text-sm font-medium rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block p-3 outline-none transition cursor-pointer">
+                    <option value="transparent">Cắt nền trong suốt (PNG)</option>
+                    <option value="highlight">Phủ màu đỏ vùng loang</option>
+                    <option value="darken">Làm đen vùng nền</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="p-5 border-t border-slate-200 bg-slate-50 space-y-3">
+            <button id="btnProcess" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-md hover:shadow-lg transition flex justify-center items-center">
+                <i class="fas fa-play mr-2"></i> CHẠY THUẬT TOÁN
+            </button>
+            <button id="btnDownload" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3.5 px-4 rounded-xl shadow-md hover:shadow-lg transition hidden flex justify-center items-center">
+                <i class="fas fa-download mr-2"></i> Tải Ảnh Về
+            </button>
+        </div>
+    </aside>
+
+    <!-- Main Workspace - Không gian làm việc -->
+    <main class="flex-1 flex flex-col bg-slate-200 relative">
+        <!-- Loading Overlay -->
+        <div id="loadingOverlay" class="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px] z-50 hidden flex-col justify-center items-center text-white">
+            <i class="fas fa-circle-notch fa-spin fa-3x mb-4 text-indigo-400"></i>
+            <p class="text-lg font-semibold tracking-wide shadow-sm">Đang xử lý thuật toán phân đoạn...</p>
+        </div>
+
+        <!-- Toolbar top -->
+        <div class="h-14 bg-white border-b border-slate-300 flex items-center justify-between px-6 shadow-sm z-10 flex-shrink-0">
+            <div class="text-sm text-slate-500 flex items-center">
+                <i class="fas fa-info-circle mr-2 text-indigo-500"></i>
+                <span>Lăn chuột: <b class="text-slate-700">Zoom</b><span class="mx-2 text-slate-300">|</span>Chuột phải: <b class="text-slate-700">Kéo (Pan)</b></span>
+            </div>
+            <div id="statsBar" class="text-sm font-semibold text-emerald-700 hidden bg-emerald-100 px-4 py-1.5 rounded-lg border border-emerald-200 shadow-sm">
+                <i class="fas fa-chart-pie mr-1"></i> Tỷ lệ bao phủ: <span id="statPercent">0</span>% (<span id="statArea">0</span> px²)
+            </div>
+        </div>
+
+        <!-- Workbenches (2 cột ảnh) -->
+        <div class="flex-1 grid grid-cols-1 xl:grid-cols-2 gap-6 p-6 min-h-0">
+            
+            <!-- Ô Ảnh đầu vào -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-300 flex flex-col overflow-hidden relative">
+                <div class="bg-slate-50 border-b border-slate-200 px-5 py-3 font-bold text-slate-700 text-sm flex justify-between items-center z-10 shadow-sm">
+                    <span><i class="fas fa-image text-indigo-400 mr-2"></i>Ảnh đầu vào</span>
+                </div>
+                <div id="inputContainer" class="flex-1 checkerboard-bg overflow-hidden relative canvas-container">
+                    <canvas id="imgCanvas" class="absolute origin-top-left"></canvas>
+                    <canvas id="drawCanvas" class="absolute origin-top-left pointer-events-none"></canvas>
+                    <canvas id="selectionCanvas" class="absolute origin-top-left pointer-events-none"></canvas>
+                    <canvas id="blockerCanvas" class="hidden"></canvas>
+                </div>
+            </div>
+
+            <!-- Ô Kết quả phân đoạn -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-300 flex flex-col overflow-hidden relative">
+                <div class="bg-slate-50 border-b border-slate-200 px-5 py-3 font-bold text-slate-700 text-sm flex justify-between items-center z-10 shadow-sm">
+                    <span><i class="fas fa-magic text-emerald-500 mr-2"></i>Kết quả phân đoạn</span>
+                </div>
+                <div id="outputContainer" class="flex-1 checkerboard-bg overflow-hidden relative canvas-container">
+                    <img id="resultImg" class="absolute origin-top-left hidden drop-shadow-2xl">
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Bảng nổi: chỉ mở khi người dùng cần xem để không làm thu hẹp ảnh kết quả. -->
+        <button id="btnStatsToggle" class="hidden absolute right-6 bottom-6 z-30 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 shadow-xl transition flex items-center gap-2" type="button">
+            <i class="fas fa-calculator"></i>
+            <span class="font-semibold text-sm">Bảng điểm ảnh</span>
+        </button>
+        <section id="resultStatsPanel" class="hidden absolute right-6 bottom-6 z-40 w-[34rem] max-w-[calc(100%_-_3rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div class="px-5 py-3 flex items-center justify-between bg-slate-50 border-b border-slate-200">
+                <div>
+                    <h3 class="text-sm font-bold text-slate-700">
+                        <i class="fas fa-calculator text-emerald-500 mr-2"></i>Bảng tính toán điểm ảnh
+                    </h3>
+                    <span class="text-[11px] text-slate-500">Gốc tọa độ: góc trên trái</span>
+                </div>
+                <button id="btnCloseStats" class="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition" type="button" title="Thu gọn bảng" aria-label="Thu gọn bảng">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="max-h-72 overflow-auto">
+                <table class="w-full text-xs text-left">
+                    <thead class="sticky top-0 bg-slate-100 text-slate-600 uppercase tracking-wide">
+                        <tr>
+                            <th class="px-5 py-2.5 font-bold">Thông số</th>
+                            <th class="px-4 py-2.5 font-bold">Công thức / cách tính</th>
+                            <th class="px-5 py-2.5 font-bold text-right">Kết quả</th>
+                        </tr>
+                    </thead>
+                    <tbody id="statsTableBody" class="divide-y divide-slate-100 text-slate-700"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- Logic JS -->
+    <script>
+        let mode = 'seed';
+        let seeds = [];
+        let isDrawing = false;
+        let history = [];
+        let imgObj = null;
+        let scale = 1;
+        let panX = 0, panY = 0;
+        let isPanning = false;
+        let startPanX = 0, startPanY = 0;
+        let objectRect = null;
+        let isSelectingObject = false;
+        let selectionStart = null;
+
+        const inputContainer = document.getElementById('inputContainer');
+        const outputContainer = document.getElementById('outputContainer');
+        const imgCanvas = document.getElementById('imgCanvas');
+        const drawCanvas = document.getElementById('drawCanvas');
+        const selectionCanvas = document.getElementById('selectionCanvas');
+        const blockerCanvas = document.getElementById('blockerCanvas');
+        const ctxImg = imgCanvas.getContext('2d', { willReadFrequently: true });
+        const ctxDraw = drawCanvas.getContext('2d');
+        const ctxSelection = selectionCanvas.getContext('2d');
+        const ctxBlocker = blockerCanvas.getContext('2d', { willReadFrequently: true });
+        const resultImg = document.getElementById('resultImg');
+        const resultStatsPanel = document.getElementById('resultStatsPanel');
+        const statsTableBody = document.getElementById('statsTableBody');
+        const btnStatsToggle = document.getElementById('btnStatsToggle');
+        const btnCloseStats = document.getElementById('btnCloseStats');
+        const segmentationMethod = document.getElementById('segmentationMethod');
+        const colorRangeOptions = document.getElementById('colorRangeOptions');
+        const targetColor = document.getElementById('targetColor');
+        const targetColorValue = document.getElementById('targetColorValue');
+        const seedInfo = document.getElementById('seedInfo');
+        const interactionHint = document.getElementById('interactionHint');
+        const objectExtractionOptions = document.getElementById('objectExtractionOptions');
+        const objectSelectionStatus = document.getElementById('objectSelectionStatus');
+        const autoCrop = document.getElementById('autoCrop');
+        const btnSeed = document.getElementById('btnSeed');
+        const btnBrush = document.getElementById('btnBrush');
+        
+        document.getElementById('threshold').addEventListener('input', function() {
+            document.getElementById('thresholdVal').textContent = this.value;
+        });
+
+        btnSeed.addEventListener('click', () => setMode(isObjectExtraction() ? 'object' : 'seed'));
+        btnBrush.addEventListener('click', () => setMode('brush'));
+        segmentationMethod.addEventListener('change', updateSegmentationControls);
+        targetColor.addEventListener('input', updateTargetColorLabel);
+        btnStatsToggle.addEventListener('click', () => {
+            resultStatsPanel.classList.remove('hidden');
+            btnStatsToggle.classList.add('hidden');
+        });
+        btnCloseStats.addEventListener('click', () => {
+            resultStatsPanel.classList.add('hidden');
+            btnStatsToggle.classList.remove('hidden');
+        });
+
+        function isColorSegmentation() {
+            return segmentationMethod.value === 'color_range';
+        }
+
+        function isObjectExtraction() {
+            return segmentationMethod.value === 'object_extraction';
+        }
+
+        function updateTargetColorLabel() {
+            targetColorValue.textContent = targetColor.value.toUpperCase();
+        }
+
+        function updateSegmentationControls() {
+            const colorMode = isColorSegmentation();
+            const objectMode = isObjectExtraction();
+            colorRangeOptions.classList.toggle('hidden', !colorMode);
+            objectExtractionOptions.classList.toggle('hidden', !objectMode);
+            selectionCanvas.classList.toggle('hidden', !objectMode);
+            seedInfo.classList.toggle('hidden', colorMode || objectMode);
+            if(objectMode) {
+                interactionHint.innerHTML = 'Chọn <b>Khoanh vật thể</b>, rồi giữ và kéo chuột để tạo khung chọn.';
+                setMode('object');
+            } else {
+                interactionHint.innerHTML = colorMode
+                    ? 'Chọn <b>Lấy màu</b>, rồi bấm vào ảnh để lấy màu cần phân vùng.'
+                    : 'Chọn <b>Điểm mầm</b>, rồi bấm vào vùng muốn phân đoạn.';
+                setMode(mode === 'object' ? 'seed' : mode);
+            }
+        }
+
+        function setMode(newMode) {
+            mode = newMode;
+            const btnClassActive = "flex-1 py-2 text-sm font-semibold bg-white shadow-sm rounded-md text-indigo-600 transition border border-slate-200";
+            const btnClassInactive = "flex-1 py-2 text-sm font-semibold text-slate-500 hover:text-slate-700 transition border border-transparent";
+            btnSeed.innerHTML = isObjectExtraction()
+                ? '<i class="fas fa-object-group mr-1"></i> Khoanh vật thể'
+                : isColorSegmentation()
+                    ? '<i class="fas fa-eye-dropper mr-1"></i> Lấy màu'
+                    : '<i class="fas fa-crosshairs mr-1"></i> Điểm mầm';
+            
+            if(mode === 'seed') {
+                btnSeed.className = btnClassActive;
+                btnBrush.className = btnClassInactive;
+            } else {
+                btnBrush.className = btnClassActive;
+                btnSeed.className = btnClassInactive;
+            }
+        }
+
+        updateSegmentationControls();
+
+        document.getElementById('imageInput').addEventListener('change', function(e) {
+            if(!e.target.files[0]) return;
+            document.getElementById('file-name').textContent = e.target.files[0].name;
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                imgObj = new Image();
+                imgObj.onload = function() {
+                    imgCanvas.width = imgObj.width; imgCanvas.height = imgObj.height;
+                    drawCanvas.width = imgObj.width; drawCanvas.height = imgObj.height;
+                    selectionCanvas.width = imgObj.width; selectionCanvas.height = imgObj.height;
+                    blockerCanvas.width = imgObj.width; blockerCanvas.height = imgObj.height;
+                    
+                    ctxImg.drawImage(imgObj, 0, 0);
+                    ctxBlocker.fillStyle = "black";
+                    ctxBlocker.fillRect(0, 0, blockerCanvas.width, blockerCanvas.height);
+                    
+                    resetView();
+                    saveHistory();
+                    document.getElementById('resultImg').classList.add('hidden');
+                    document.getElementById('btnDownload').classList.add('hidden');
+                    document.getElementById('statsBar').classList.add('hidden');
+                    resultStatsPanel.classList.add('hidden');
+                    btnStatsToggle.classList.add('hidden');
+                }
+                imgObj.src = event.target.result;
+            }
+            reader.readAsDataURL(e.target.files[0]);
+        });
+
+        function resetView() {
+            const cw = inputContainer.clientWidth;
+            const ch = inputContainer.clientHeight;
+            const scaleX = (cw - 40) / imgObj.width; 
+            const scaleY = (ch - 40) / imgObj.height;
+            scale = Math.min(scaleX, scaleY); 
+            panX = (cw - imgObj.width * scale) / 2;
+            panY = (ch - imgObj.height * scale) / 2;
+            applyTransform();
+            seeds = [];
+            updateSeedCount();
+            ctxDraw.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+            objectRect = null;
+            selectionStart = null;
+            drawObjectSelection();
+            ctxBlocker.fillStyle = "black";
+            ctxBlocker.fillRect(0, 0, blockerCanvas.width, blockerCanvas.height);
+        }
+
+        function applyTransform() {
+            const transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+            imgCanvas.style.transform = transform;
+            drawCanvas.style.transform = transform;
+            selectionCanvas.style.transform = transform;
+            resultImg.style.transform = transform;
+        }
+
+        inputContainer.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const zoomIntensity = 0.1;
+            const rect = inputContainer.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            const wheel = e.deltaY < 0 ? 1 : -1;
+            const zoom = Math.exp(wheel * zoomIntensity);
+            
+            const newScale = scale * zoom;
+            if(newScale < 0.1 || newScale > 30) return;
+
+            panX = mouseX - (mouseX - panX) * zoom;
+            panY = mouseY - (mouseY - panY) * zoom;
+            scale = newScale;
+            applyTransform();
+        });
+
+        inputContainer.addEventListener('mousedown', (e) => {
+            if(e.button === 2) {
+                isPanning = true;
+                startPanX = e.clientX - panX;
+                startPanY = e.clientY - panY;
+            } else if(e.button === 0 && imgObj) {
+                const rect = imgCanvas.getBoundingClientRect();
+                const realX = Math.floor((e.clientX - rect.left) / scale);
+                const realY = Math.floor((e.clientY - rect.top) / scale);
+                
+                if(mode === 'object') {
+                    isSelectingObject = true;
+                    selectionStart = clampImagePoint(realX, realY);
+                    objectRect = { x: selectionStart.x, y: selectionStart.y, width: 0, height: 0 };
+                    drawObjectSelection();
+                } else if(mode === 'seed') {
+                    if(isColorSegmentation()) {
+                        pickColorFromImage(realX, realY);
+                    } else {
+                        seeds.push({x: realX, y: realY});
+                        drawSeed(realX, realY);
+                        updateSeedCount();
+                        saveHistory();
+                    }
+                } else if(mode === 'brush') {
+                    isDrawing = true;
+                    ctxDraw.beginPath(); ctxDraw.moveTo(realX, realY);
+                    ctxBlocker.beginPath(); ctxBlocker.moveTo(realX, realY);
+                }
+            }
+        });
+
+        inputContainer.addEventListener('mousemove', (e) => {
+            if(isPanning) {
+                panX = e.clientX - startPanX;
+                panY = e.clientY - startPanY;
+                applyTransform();
+            } else if(isSelectingObject && mode === 'object') {
+                const point = getImagePointFromEvent(e);
+                updateObjectRect(selectionStart, point);
+            } else if(isDrawing && mode === 'brush') {
+                const rect = imgCanvas.getBoundingClientRect();
+                const realX = Math.floor((e.clientX - rect.left) / scale);
+                const realY = Math.floor((e.clientY - rect.top) / scale);
+                
+                ctxDraw.lineTo(realX, realY);
+                ctxDraw.strokeStyle = 'rgba(239, 68, 68, 0.8)';
+                ctxDraw.lineWidth = Math.max(3, 5 / scale);
+                ctxDraw.lineCap = 'round';
+                ctxDraw.stroke();
+
+                ctxBlocker.lineTo(realX, realY);
+                ctxBlocker.strokeStyle = 'white';
+                ctxBlocker.lineWidth = Math.max(3, 5 / scale);
+                ctxBlocker.lineCap = 'round';
+                ctxBlocker.stroke();
+            }
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if(e.button === 2) isPanning = false;
+            if(e.button === 0 && isSelectingObject) {
+                isSelectingObject = false;
+                updateObjectRect(selectionStart, getImagePointFromEvent(e));
+                if(objectRect.width < 2 || objectRect.height < 2) {
+                    objectRect = null;
+                }
+                drawObjectSelection();
+                saveHistory();
+            } else if(e.button === 0 && isDrawing) {
+                isDrawing = false;
+                saveHistory();
+            }
+        });
+
+        inputContainer.addEventListener('contextmenu', e => e.preventDefault());
+
+        function drawSeed(x, y) {
+            const s = Math.max(3, 10 / scale);
+            ctxDraw.beginPath();
+            ctxDraw.moveTo(x - s, y); ctxDraw.lineTo(x + s, y);
+            ctxDraw.moveTo(x, y - s); ctxDraw.lineTo(x, y + s);
+            ctxDraw.strokeStyle = '#10b981'; 
+            ctxDraw.lineWidth = Math.max(1.5, 3 / scale);
+            ctxDraw.stroke();
+            
+            ctxDraw.beginPath();
+            ctxDraw.arc(x, y, s*1.5, 0, 2*Math.PI);
+            ctxDraw.strokeStyle = 'rgba(16, 185, 129, 0.6)';
+            ctxDraw.stroke();
+        }
+
+        function updateSeedCount() {
+            document.getElementById('seedCount').textContent = seeds.length;
+        }
+
+        function pickColorFromImage(x, y) {
+            if(x < 0 || y < 0 || x >= imgCanvas.width || y >= imgCanvas.height) return;
+            const [r, g, b] = ctxImg.getImageData(x, y, 1, 1).data;
+            const toHex = value => value.toString(16).padStart(2, '0');
+            targetColor.value = `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+            updateTargetColorLabel();
+        }
+
+        function clampImagePoint(x, y) {
+            return {
+                x: Math.max(0, Math.min(imgCanvas.width - 1, x)),
+                y: Math.max(0, Math.min(imgCanvas.height - 1, y))
+            };
+        }
+
+        function getImagePointFromEvent(event) {
+            const rect = imgCanvas.getBoundingClientRect();
+            return clampImagePoint(
+                Math.floor((event.clientX - rect.left) / scale),
+                Math.floor((event.clientY - rect.top) / scale)
+            );
+        }
+
+        function updateObjectRect(start, end) {
+            if(!start || !end) return;
+            objectRect = {
+                x: Math.min(start.x, end.x),
+                y: Math.min(start.y, end.y),
+                width: Math.abs(end.x - start.x),
+                height: Math.abs(end.y - start.y)
+            };
+            drawObjectSelection();
+        }
+
+        function drawObjectSelection() {
+            ctxSelection.clearRect(0, 0, selectionCanvas.width, selectionCanvas.height);
+            if(!objectRect) {
+                objectSelectionStatus.textContent = 'Chưa khoanh vật thể';
+                return;
+            }
+            const lineWidth = Math.max(1.5, 3 / scale);
+            ctxSelection.setLineDash([8 / scale, 5 / scale]);
+            ctxSelection.lineWidth = lineWidth;
+            ctxSelection.strokeStyle = '#0284c7';
+            ctxSelection.fillStyle = 'rgba(14, 165, 233, 0.12)';
+            ctxSelection.fillRect(objectRect.x, objectRect.y, objectRect.width, objectRect.height);
+            ctxSelection.strokeRect(objectRect.x, objectRect.y, objectRect.width, objectRect.height);
+            ctxSelection.setLineDash([]);
+            objectSelectionStatus.textContent = `Đã khoanh: ${objectRect.width} × ${objectRect.height} px`;
+        }
+
+        function formatPixelNumber(value) {
+            return Number(value || 0).toLocaleString('vi-VN');
+        }
+
+        function renderStatsTable(stats) {
+            const bbox = stats.bounding_box;
+            const isColorMethod = stats.segmentation_method === 'color_range';
+            const isObjectMethod = stats.segmentation_method === 'object_extraction';
+            const bboxResult = bbox
+                ? `(${bbox.x_min}, ${bbox.y_min}) → (${bbox.x_max}, ${bbox.y_max}) — ${bbox.width} × ${bbox.height} px`
+                : 'Không có vùng được chọn';
+            const methodResult = isObjectMethod
+                ? 'Tách nền vật thể (GrabCut)'
+                : isColorMethod ? 'Phân vùng theo màu' : 'Region Growing';
+
+            const rows = [
+                ['Phương pháp', 'Thuật toán được chọn', methodResult],
+                ['Kích thước ảnh', 'Rộng × cao', `${stats.image_width} × ${stats.image_height} px`],
+                ['Tổng số điểm ảnh', `${stats.image_width} × ${stats.image_height}`, `${formatPixelNumber(stats.total_pixels)} px`],
+                ['Điểm ảnh vùng chọn', 'Số pixel có mặt nạ = 255', `${formatPixelNumber(stats.selected_pixels)} px`],
+                ['Điểm ảnh nền', 'Tổng số pixel − vùng chọn', `${formatPixelNumber(stats.background_pixels)} px`],
+                ['Tỷ lệ bao phủ', '(Vùng chọn / tổng số pixel) × 100', `${stats.percent}%`],
+                isObjectMethod
+                    ? ['Khung chọn vật thể', 'x, y, rộng × cao', `(${stats.object_rect.x}, ${stats.object_rect.y}) — ${stats.object_rect.width} × ${stats.object_rect.height} px`]
+                    : isColorMethod
+                        ? ['Màu mục tiêu', 'Màu RGB được chọn', stats.target_color.toUpperCase()]
+                        : ['Điểm mầm hợp lệ', 'Số điểm mầm nằm trong ảnh', `${formatPixelNumber(stats.seed_count)} điểm`],
+                isObjectMethod
+                    ? ['Ảnh xuất', 'Mặt nạ alpha của GrabCut', stats.auto_crop ? `Bo sát: ${stats.result_width} × ${stats.result_height} px` : 'PNG nền trong suốt']
+                    : ['Ngưỡng màu / tương đồng', 'Khoảng cách HSV tối đa', `${stats.threshold}`],
+                ['Điểm ảnh biên / chặn', 'Biên Canny ∪ nét chặn tay', `${formatPixelNumber(stats.blocked_pixels)} px`],
+                ['Khung bao vùng chọn', 'xmin, ymin → xmax, ymax', bboxResult]
+            ];
+
+            statsTableBody.innerHTML = rows.map(([name, formula, result]) => `
+                <tr class="hover:bg-emerald-50/40 transition-colors">
+                    <td class="px-5 py-2.5 font-semibold whitespace-nowrap">${name}</td>
+                    <td class="px-4 py-2.5 text-slate-500">${formula}</td>
+                    <td class="px-5 py-2.5 text-right font-bold text-emerald-700 whitespace-nowrap">${result}</td>
+                </tr>
+            `).join('');
+        }
+
+        function saveHistory() {
+            history.push({
+                seeds: JSON.parse(JSON.stringify(seeds)),
+                objectRect: objectRect ? { ...objectRect } : null,
+                drawData: drawCanvas.toDataURL(),
+                blockerData: blockerCanvas.toDataURL()
+            });
+        }
+
+        document.getElementById('btnUndo').addEventListener('click', () => {
+            if(history.length > 1) {
+                history.pop();
+                const state = history[history.length - 1];
+                seeds = JSON.parse(JSON.stringify(state.seeds));
+                objectRect = state.objectRect ? { ...state.objectRect } : null;
+                drawObjectSelection();
+                updateSeedCount();
+                
+                const img1 = new Image(); img1.src = state.drawData;
+                img1.onload = () => { ctxDraw.clearRect(0,0,drawCanvas.width, drawCanvas.height); ctxDraw.drawImage(img1, 0, 0); }
+                
+                const img2 = new Image(); img2.src = state.blockerData;
+                img2.onload = () => { ctxBlocker.clearRect(0,0,blockerCanvas.width, blockerCanvas.height); ctxBlocker.drawImage(img2, 0, 0); }
+            }
+        });
+
+        document.getElementById('btnClear').addEventListener('click', () => {
+            seeds = []; updateSeedCount();
+            ctxDraw.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+            objectRect = null;
+            selectionStart = null;
+            drawObjectSelection();
+            ctxBlocker.fillStyle = "black";
+            ctxBlocker.fillRect(0, 0, blockerCanvas.width, blockerCanvas.height);
+            history = []; saveHistory();
+        });
+        
+        document.addEventListener('keydown', function(event) {
+            if (event.ctrlKey && event.key === 'z') {
+                document.getElementById('btnUndo').click();
+            }
+        });
+
+        document.getElementById('btnProcess').addEventListener('click', async () => {
+            if(!imgObj) { alert("Vui lòng tải ảnh lên trước!"); return; }
+            if(isObjectExtraction() && !objectRect) { alert("Vui lòng khoanh vùng vật thể trước!"); return; }
+            if(!isColorSegmentation() && !isObjectExtraction() && seeds.length === 0) { alert("Vui lòng chấm ít nhất 1 điểm mầm!"); return; }
+
+            document.getElementById('loadingOverlay').classList.remove('hidden');
+            document.getElementById('loadingOverlay').classList.add('flex');
+
+            const formData = new FormData();
+            formData.append('image', document.getElementById('imageInput').files[0]);
+            
+            blockerCanvas.toBlob(blob => {
+                formData.append('blocker', blob, 'blocker.png');
+                formData.append('seeds', JSON.stringify(seeds));
+                formData.append('threshold', document.getElementById('threshold').value);
+                formData.append('output_type', document.getElementById('outputType').value);
+                formData.append('use_filter', document.getElementById('useFilter').checked);
+                formData.append('use_canny', document.getElementById('useCanny').checked);
+                formData.append('segmentation_method', segmentationMethod.value);
+                formData.append('target_color', targetColor.value);
+                formData.append('object_rect', JSON.stringify(objectRect));
+                formData.append('auto_crop', autoCrop.checked);
+
+                fetch('/process', { method: 'POST', body: formData })
+                .then(res => res.json())
+                .then(data => {
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+                    document.getElementById('loadingOverlay').classList.remove('flex');
+                    
+                    if(data.error) { alert("Lỗi: " + data.error); return; }
+                    
+                    resultImg.src = "data:image/png;base64," + data.image;
+                    resultImg.style.width = data.stats.result_width + 'px';
+                    resultImg.style.height = data.stats.result_height + 'px';
+                    resultImg.style.left = (data.stats.crop_box?.x || 0) + 'px';
+                    resultImg.style.top = (data.stats.crop_box?.y || 0) + 'px';
+                    resultImg.classList.remove('hidden');
+                    
+                    document.getElementById('statsBar').classList.remove('hidden');
+                    document.getElementById('statArea').textContent = data.stats.area.toLocaleString('vi-VN');
+                    document.getElementById('statPercent').textContent = data.stats.percent;
+                    renderStatsTable(data.stats);
+                    resultStatsPanel.classList.add('hidden');
+                    btnStatsToggle.classList.remove('hidden');
+                    
+                    const btnDownload = document.getElementById('btnDownload');
+                    btnDownload.classList.remove('hidden');
+                    btnDownload.onclick = () => {
+                        const a = document.createElement('a');
+                        a.href = resultImg.src;
+                        a.download = 'ket_qua_phan_doan.png';
+                        a.click();
+                    };
+                })
+                .catch(err => {
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+                    document.getElementById('loadingOverlay').classList.remove('flex');
+                    alert("Lỗi kết nối máy chủ! Đảm bảo Server Python đang chạy.");
+                });
+            });
+        });
+    </script>
+</body>
+</html>
